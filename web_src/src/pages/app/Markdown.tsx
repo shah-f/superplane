@@ -1,9 +1,13 @@
-import ReactMarkdown from "react-markdown";
+import type { ComponentProps, ReactNode } from "react";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
+import { MarkdownCode } from "@/components/AgentSidebar/widgets/MarkdownCode";
+import { MermaidWidget } from "@/components/AgentSidebar/widgets/MermaidWidget";
+import { NodeChipFromLink } from "@/components/AgentSidebar/widgets/NodeChip";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,11 +51,17 @@ const MARKDOWN_SANITIZE_SCHEMA = {
     ...(defaultSchema.attributes ?? {}),
     details: [...(defaultSchema.attributes?.details ?? []), "open"],
   },
+  protocols: {
+    ...(defaultSchema.protocols ?? {}),
+    href: [...(defaultSchema.protocols?.href ?? []), "node"],
+  },
 };
 
 interface MarkdownContentProps {
   content: string;
   className?: string;
+  canvasId?: string;
+  organizationId?: string;
   "data-testid"?: string;
 }
 
@@ -65,7 +75,13 @@ interface MarkdownContentProps {
  * so file viewers render exactly what's on disk (e.g. an indented code block
  * at the very start of a file stays an indented code block).
  */
-export function MarkdownContent({ content, className, "data-testid": dataTestId }: MarkdownContentProps) {
+export function MarkdownContent({
+  content,
+  className,
+  canvasId,
+  organizationId,
+  "data-testid": dataTestId,
+}: MarkdownContentProps) {
   const normalized = content.replace(/\r\n/g, "\n");
   if (!normalized.trim()) return null;
   return (
@@ -73,9 +89,73 @@ export function MarkdownContent({ content, className, "data-testid": dataTestId 
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[rehypeRaw, [rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA]]}
+        urlTransform={(url) => (isAppMarkdownLink(url) ? url : defaultUrlTransform(url))}
+        components={{
+          a: ({ children, href }) => (
+            <MarkdownLink href={href} canvasId={canvasId} organizationId={organizationId}>
+              {children}
+            </MarkdownLink>
+          ),
+          code: MarkdownCodeBlock,
+          pre: ({ children }) => <>{children}</>,
+          table: ({ children, ...props }) => (
+            <div className="my-2 overflow-x-auto rounded border border-slate-200 bg-white">
+              <table {...props}>{children}</table>
+            </div>
+          ),
+        }}
       >
         {normalized}
       </ReactMarkdown>
     </div>
   );
+}
+
+function MarkdownCodeBlock({ className, children, ...props }: ComponentProps<"code"> & { children?: ReactNode }) {
+  const match = /language-(\w+)/.exec(className || "");
+  const code = String(children).replace(/\n$/, "");
+
+  if (match?.[1]?.toLowerCase() === "mermaid") {
+    return <MermaidWidget content={code} />;
+  }
+
+  return (
+    <MarkdownCode className={className} {...props}>
+      {children}
+    </MarkdownCode>
+  );
+}
+
+function MarkdownLink({
+  href,
+  children,
+  canvasId,
+  organizationId,
+}: ComponentProps<"a"> & { canvasId?: string; organizationId?: string }) {
+  const label = typeof children === "string" ? children : undefined;
+  const nodeMatch = href?.match(/^node:(.+)$/);
+
+  if (nodeMatch) {
+    if (canvasId && organizationId) {
+      return (
+        <NodeChipFromLink nodeId={nodeMatch[1]} rawLabel={label} canvasId={canvasId} organizationId={organizationId} />
+      );
+    }
+
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 align-middle text-xs font-medium text-blue-700">
+        {label || nodeMatch[1]}
+      </span>
+    );
+  }
+
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
+
+function isAppMarkdownLink(url: string): boolean {
+  return url.startsWith("node:");
 }

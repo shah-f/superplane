@@ -1,12 +1,19 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { canvasKeys, type CanvasMemoryEntry, type ConsolePanel } from "@/hooks/useCanvasData";
 
 import { ConsoleContextProvider } from "./ConsoleContextProvider";
 import { MarkdownPanelCard } from "./MarkdownPanelCard";
+
+vi.mock("mermaid", () => ({
+  default: {
+    initialize: vi.fn(),
+    render: vi.fn(async () => ({ svg: '<svg role="img" aria-label="diagram"></svg>' })),
+  },
+}));
 
 function renderMarkdown(body: string) {
   // The MarkdownPanelCard always issues queries through `useMarkdownVariables`,
@@ -31,6 +38,12 @@ interface RenderWithVariablesOptions {
 function renderWithVariables({ panel, memoryEntries = [] }: RenderWithVariablesOptions) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(canvasKeys.canvasMemoryEntries("canvas-1"), memoryEntries);
+  queryClient.setQueryData(canvasKeys.detail("org-1", "canvas-1"), {
+    spec: {
+      nodes: [{ id: "node-1", name: "Build API", type: "TYPE_ACTION", component: "http" }],
+      edges: [],
+    },
+  });
   return render(
     <MemoryRouter>
       <QueryClientProvider client={queryClient}>
@@ -87,6 +100,22 @@ describe("MarkdownPanelCard rendering", () => {
     const anchor = view.querySelector("a");
     expect(anchor).not.toBeNull();
     expect(anchor!.getAttribute("onclick")).toBeNull();
+  });
+
+  it("renders mermaid code fences as diagrams in view mode", async () => {
+    renderMarkdown("```mermaid\ngraph TD\n  A --> B\n```");
+
+    const view = screen.getByTestId("console-markdown");
+    await waitFor(() => expect(view.querySelector("svg")).not.toBeNull());
+    expect(view.textContent).not.toMatch(/graph TD/);
+  });
+
+  it("renders node mention links as node chips", () => {
+    renderMarkdown("Run [Build API](node:node-1) before deploy.");
+
+    const chip = screen.getByRole("button", { name: /Build API/ });
+    expect(chip).toHaveClass("rounded-full");
+    expect(chip.getAttribute("title")).toBe("Node: node-1");
   });
 });
 

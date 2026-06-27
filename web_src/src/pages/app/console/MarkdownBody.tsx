@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 
 import { MarkdownContent } from "../Markdown";
 
+import { useConsoleContext } from "./ConsoleContext";
 import { interpolateMarkdownTemplate } from "./markdownInterpolation";
 
 /**
@@ -12,6 +13,7 @@ import { interpolateMarkdownTemplate } from "./markdownInterpolation";
  * show its own empty state.
  */
 export function MarkdownBody({ body, vars }: { body: string; vars: Record<string, unknown> }) {
+  const ctx = useConsoleContext();
   // Interpolate `{{ name.field }}` (and `$["Node"]` run-node references) before
   // delegating to the shared markdown renderer so live values flow through the
   // same sanitize + GFM pipeline as static markdown. Trim here (not in
@@ -19,7 +21,14 @@ export function MarkdownBody({ body, vars }: { body: string; vars: Record<string
   // leading/trailing whitespace" behavior while the file viewer still sees
   // its content byte-for-byte.
   const interpolated = useMemo(() => interpolateMarkdownTemplate(body, vars).trim(), [body, vars]);
-  return <MarkdownContent content={interpolated} data-testid="console-markdown" />;
+  return (
+    <MarkdownContent
+      content={interpolated}
+      canvasId={ctx?.canvasId}
+      organizationId={ctx?.organizationId}
+      data-testid="console-markdown"
+    />
+  );
 }
 
 /**
